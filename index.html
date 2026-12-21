@@ -64,6 +64,12 @@
   .primary{width:100%;padding:13px;border:0;border-radius:12px;background:var(--navy);color:#fff;font-weight:700;cursor:pointer;margin-top:6px}
   .msg{font-size:14px;margin-top:12px;color:var(--muted)}
   .msg.err{color:var(--red)}
+  .switch{display:flex;gap:6px;background:#ebe7df;border-radius:12px;padding:4px;margin:18px 0 6px}
+  .sw{flex:1;border:0;background:none;padding:9px;border-radius:9px;font-weight:600;color:var(--muted);cursor:pointer}
+  .sw.on{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+  .linkbtn{background:none;border:0;color:var(--blue);margin-top:12px;cursor:pointer;padding:4px 0;font-size:14px}
+  .hint{font-size:13px;margin-top:10px}
+  .msg.ok{color:#1e7d4f}
   .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}
   .toast.show{opacity:1}
 </style>
@@ -74,22 +80,39 @@
 <section id="loginView" class="login hidden">
   <h1>Le Fil <span>du Droit</span></h1>
   <p>Les nouveaux textes et les arrêts qui comptent, chaque jour, triés par matière.</p>
-  <div id="stepEmail">
-    <input id="email" type="email" placeholder="Ton adresse e-mail" autocomplete="email">
-    <button class="primary" id="sendCode">Recevoir mon lien de connexion</button>
+  <div class="switch">
+    <button class="sw on" data-mode="connexion">Connexion</button>
+    <button class="sw" data-mode="inscription">Créer mon compte</button>
   </div>
-  <div id="stepCode" class="hidden">
-    <p>📩 Un e-mail vient d'être envoyé à <b id="emailShown"></b>.</p>
-    <p>Ouvre-le sur ce téléphone et touche le lien : tu seras connecté(e) directement. Pense à regarder dans les spams.</p>
-    <button class="iconbtn" id="backEmail" style="color:var(--muted);margin-top:8px">Changer d'adresse</button>
-  </div>
+
+  <form id="fConnexion" autocomplete="on">
+    <input id="cEmail" type="email" placeholder="Adresse e-mail" autocomplete="username" required>
+    <input id="cMdp" type="password" placeholder="Mot de passe" autocomplete="current-password" required>
+    <button class="primary" type="submit">Me connecter</button>
+    <button class="linkbtn" type="button" id="oubli">Mot de passe oublié ?</button>
+  </form>
+
+  <form id="fInscription" class="hidden" autocomplete="on">
+    <input id="iEmail" type="email" placeholder="Adresse e-mail" autocomplete="username" required>
+    <input id="iMdp" type="password" placeholder="Choisis un mot de passe (8 caractères min.)" autocomplete="new-password" minlength="8" required>
+    <input id="iCode" type="text" placeholder="Code d'invitation" autocomplete="off" autocapitalize="off" required>
+    <button class="primary" type="submit">Créer mon compte</button>
+    <p class="hint">Le code d'invitation t'a été donné par Martin. Il ne sert qu'une fois, à l'inscription.</p>
+  </form>
+
+  <form id="fNouveau" class="hidden">
+    <p>Choisis ton nouveau mot de passe.</p>
+    <input id="nMdp" type="password" placeholder="Nouveau mot de passe (8 caractères min.)" autocomplete="new-password" minlength="8" required>
+    <button class="primary" type="submit">Enregistrer</button>
+  </form>
+
   <div id="loginMsg" class="msg"></div>
 </section>
 
 <!-- NON INVITÉ -->
 <section id="notInvited" class="login hidden">
   <h1>Le Fil <span>du Droit</span></h1>
-  <p>Ton compte est bien créé, mais ce fil est réservé à quelques proches. Demande à Martin de t'ajouter à la liste.</p>
+  <p>Ton compte existe, mais il n'est pas encore sur la liste des proches. Demande à Martin de t'ajouter.</p>
   <button class="primary" id="logout2">Se déconnecter</button>
 </section>
 
@@ -142,23 +165,58 @@ function fmtDay(d){
   return date.toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long"});
 }
 
-/* ---------- CONNEXION PAR CODE E-MAIL ---------- */
-let pendingEmail="";
-$("sendCode").onclick = async ()=>{
-  const email=$("email").value.trim(); if(!email) return;
-  $("loginMsg").className="msg"; $("loginMsg").textContent="Envoi…";
-  const { error } = await sb.auth.signInWithOtp({ email, options:{ shouldCreateUser:true, emailRedirectTo: location.origin + location.pathname } });
-  if(error){ $("loginMsg").className="msg err"; $("loginMsg").textContent="Erreur : "+error.message; return; }
-  pendingEmail=email; $("emailShown").textContent=email;
-  $("stepEmail").classList.add("hidden"); $("stepCode").classList.remove("hidden"); $("loginMsg").textContent="";
+/* ---------- CONNEXION : E-MAIL + MOT DE PASSE ---------- */
+const FONCTION_INSCRIPTION = SUPABASE_URL + "/functions/v1/inscription";
+let enRecuperation = false;
+function msg(t, type=""){ $("loginMsg").className="msg "+type; $("loginMsg").textContent=t; }
+function mode(m){
+  document.querySelectorAll(".sw").forEach(b=>b.classList.toggle("on", b.dataset.mode===m));
+  $("fConnexion").classList.toggle("hidden", m!=="connexion");
+  $("fInscription").classList.toggle("hidden", m!=="inscription");
+  $("fNouveau").classList.toggle("hidden", m!=="nouveau");
+  document.querySelector(".switch").classList.toggle("hidden", m==="nouveau");
+  msg("");
+}
+document.querySelectorAll(".sw").forEach(b=>b.onclick=()=>mode(b.dataset.mode));
+
+$("fConnexion").onsubmit = async e=>{
+  e.preventDefault(); msg("Connexion…");
+  const { error } = await sb.auth.signInWithPassword({ email:$("cEmail").value.trim(), password:$("cMdp").value });
+  if(error) msg(/invalid/i.test(error.message)?"E-mail ou mot de passe incorrect.":"Erreur : "+error.message, "err");
 };
-$("backEmail").onclick=()=>{ $("stepCode").classList.add("hidden"); $("stepEmail").classList.remove("hidden"); };
+
+$("fInscription").onsubmit = async e=>{
+  e.preventDefault(); msg("Création du compte…");
+  const email=$("iEmail").value.trim(), motdepasse=$("iMdp").value, code=$("iCode").value;
+  try{
+    const r = await fetch(FONCTION_INSCRIPTION, { method:"POST", headers:{ "Content-Type":"application/json", apikey:SUPABASE_KEY }, body:JSON.stringify({ email, motdepasse, code }) });
+    const j = await r.json().catch(()=>({}));
+    if(!r.ok){ msg(j.erreur || "Inscription impossible.", "err"); return; }
+  }catch(err){ msg("Serveur injoignable, réessaie dans un instant.", "err"); return; }
+  const { error } = await sb.auth.signInWithPassword({ email, password:motdepasse });
+  if(error) msg("Compte créé. Connecte-toi avec ton e-mail et ton mot de passe.", "ok");
+};
+
+$("oubli").onclick = async ()=>{
+  const email=$("cEmail").value.trim();
+  if(!email){ msg("Tape d'abord ton adresse e-mail ci-dessus.", "err"); return; }
+  msg("Envoi…");
+  const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+  msg(error ? "Erreur : "+error.message : "Si un compte existe, un lien de réinitialisation vient d'être envoyé (pense aux spams).", error?"err":"ok");
+};
+
+$("fNouveau").onsubmit = async e=>{
+  e.preventDefault();
+  const { error } = await sb.auth.updateUser({ password:$("nMdp").value });
+  if(error){ msg("Erreur : "+error.message, "err"); return; }
+  enRecuperation=false; toast("Mot de passe enregistré"); route((await sb.auth.getSession()).data.session);
+};
 $("logout").onclick=$("logout2").onclick=()=>sb.auth.signOut();
 
-sb.auth.onAuthStateChange((_e, session)=>{ setTimeout(()=>route(session),0); });
+sb.auth.onAuthStateChange((evt, session)=>{ if(evt==="PASSWORD_RECOVERY"){ enRecuperation=true; show("loginView"); mode("nouveau"); return; } if(!enRecuperation) setTimeout(()=>route(session),0); });
 
 async function route(session){
-  if(!session){ show("loginView"); return; }
+  if(!session){ show("loginView"); mode(document.querySelector('.sw.on')?.dataset.mode||"connexion"); return; }
   const { data:invited } = await sb.rpc("est_invite");
   if(!invited){ show("notInvited"); return; }
   show("appView");
